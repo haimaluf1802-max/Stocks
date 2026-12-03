@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Scanner</title>
+<style>
+ body{font-family:system-ui,sans-serif;margin:0;background:#0f1419;color:#e6e9ee}
+ header{padding:14px 16px;background:#161d27;position:sticky;top:0;z-index:5}
+ h1{font-size:18px;margin:0}
+ .sub{font-size:12px;color:#8b98a8}
+ .tabs{display:flex;background:#161d27;border-top:1px solid #2a3544}
+ .tabs button{flex:1;border-radius:0;background:transparent;color:#8b98a8;padding:12px}
+ .tabs button.on{color:#fff;border-bottom:2px solid #2f6feb}
+ .bar{display:flex;gap:8px;padding:12px 16px}
+ input{flex:1;padding:10px;border-radius:8px;border:1px solid #2a3544;background:#0f1419;color:#e6e9ee;text-transform:uppercase}
+ button{padding:10px 14px;border:0;border-radius:8px;background:#2f6feb;color:#fff;font-weight:600}
+ button.red{background:#7a2a2a}
+ .card{margin:10px 16px;padding:14px;border-radius:12px;background:#161d27}
+ .row{display:flex;justify-content:space-between;align-items:center}
+ .sym{font-size:18px;font-weight:700}
+ .badge{padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700}
+ .bull{background:#12361f;color:#3ddc84}
+ .bear{background:#3d1717;color:#ff6b6b}
+ .neut{background:#2c2c2c;color:#c9c9c9}
+ .small{font-size:12px;color:#8b98a8;margin-top:6px;line-height:1.5}
+ .news{font-size:12px;margin-top:8px}
+ .news div{margin-top:4px}
+ .macro{margin:10px 16px;padding:12px;border-radius:12px;background:#161d27;font-size:13px}
+ .big{font-size:26px;font-weight:800}
+ .up{color:#3ddc84}.down{color:#ff6b6b}
+ .disc{margin:16px;font-size:11px;color:#8b98a8}
+ .hide{display:none}
+ table{width:100%;font-size:12px;border-collapse:collapse;margin-top:8px}
+ td,th{padding:6px 4px;text-align:left;border-bottom:1px solid #2a3544}
+</style>
+</head>
+<body>
+<header>
+ <h1>Stock Scanner</h1>
+ <div class="sub">Trend + news + world-events signal score. Research tool, not financial advice.</div>
+</header>
+<div class="tabs">
+ <button id="tScan" class="on" onclick="showTab('scan')">Scanner</button>
+ <button id="tDemo" onclick="showTab('demo')">Demo $1,000</button>
+</div>
+
+<!-- ============ SCANNER TAB ============ -->
+<div id="scan">
+ <div class="bar">
+  <input id="add" placeholder="Add ticker, e.g. AMD">
+  <button onclick="addTicker()">Add</button>
+  <button onclick="scanAll()">Scan</button>
+ </div>
+ <div class="macro" id="macro">World/political factor: tap Scan to calculate.</div>
+ <div id="list"></div>
+</div>
+
+<!-- ============ DEMO TAB ============ -->
+<div id="demo" class="hide">
+ <div class="card">
+  <div class="small">Virtual money. Nothing real is bought or sold.</div>
+  <div class="big" id="dTotal">$1,000.00</div>
+  <div class="small" id="dSub">Cash $1,000.00 | Started: not yet</div>
+  <div style="display:flex;gap:8px;margin-top:12px">
+   <button onclick="demoStart()">Start / Today's picks</button>
+   <button onclick="demoNextDay()">Next day</button>
+   <button class="red" onclick="demoReset()">Reset</button>
+  </div>
+ </div>
+ <div class="card" id="dAdvice"><b>Today's recommendation</b><div class="small">Tap Start to scan and split the $1,000.</div></div>
+ <div class="card"><b>Holdings</b><div id="dHold" class="small">None yet.</div></div>
+ <div class="card"><b>Day by day</b><div id="dLog" class="small">No days yet.</div></div>
+</div>
+
+<div class="disc">Signals are estimates from public data. No tool can predict markets with high accuracy. Demo uses virtual money only. Not financial advice.</div>
+
+<script>
+// ---------- settings ----------
+const DEFAULTS=['NVDA','INTC','AMD','TSM','AAPL','MSFT','GOOGL','META','AVGO','QCOM'];
+const PROXY='https://api.allorigins.win/raw?url=';
+let tickers=JSON.parse(localStorage.getItem('tickers')||'null')||DEFAULTS;
+
+const POS=['surge','beat','beats','record','growth','upgrade','soar','strong','profit','wins','approval','partnership','boost','rally','breakthrough','demand'];
+const NEG=['plunge','miss','misses','cut','downgrade','fall','falls','weak','loss','lawsuit','ban','probe','recall','delay','slump','warning','layoff'];
+const MACRO=[
+ {k:['tariff','export control','sanction','chip ban','restriction'],w:-2,name:'Trade restrictions'},
+ {k:['taiwan','china tension','invasion'],w:-2,name:'China-Taiwan tension'},
+ {k:['rate cut','rate cuts','soft landing','inflation cools'],w:+2,name:'Easing interest rates'},
+ {k:['rate hike','inflation rises','recession','hot inflation'],w:-2,name:'Tightening / recession fear'},
+ {k:['chips act','subsidy','ai investment','ai boom','data center'],w:+2,name:'Chip / AI investment'}
+];
+
+function save(){localStorage.setItem('tickers',JSON.stringify(tickers))}
+function addTicker(){
+ const v=document.getElementById('add').value.trim().toUpperCase();
+ if(v&&!tickers.includes(v)){tickers.push(v);save();render([])}
+ document.getElementById('add').value='';
+}
+function removeTicker(t){tickers=tickers.filter(x=>x!==t);save();scanAll()}
+function showTab(t){
+ document.getElementById('scan').classList.toggle('hide',t!=='scan');
+ document.getElementById('demo').classList.toggle('hide',t!=='demo');
+ document.getElementById('tScan').classList.toggle('on',t==='scan');
+ document.getElementById('tDemo').classList.toggle('on',t==='demo');
+ if(t==='demo')demoRender();
+}
+
+async function getJSON(url){
+ const r=await fetch(PROXY+encodeURIComponent(url));
+ return r.json();
+}
+
+// ---------- indicators ----------
+function sma(a,n){return a.slice(-n).reduce((x,y)=>x+y,0)/Math.min(n,a.length)}
+function rsi(c,n=14){
+ let g=0,l=0;
+ for(let i=c.length-n;i<c.length;i++){
+  const d=c[i]-c[i-1]; if(d>=0)g+=d; else l-=d;
+ }
+ if(l===0)return 100;
+ const rs=(g/n)/(l/n); return 100-100/(1+rs);
+}
+
+// ---------- data ----------
+async function getPrices(sym){
+ const u=`https://query1.finance.yahoo.com/v8/finance/chart/${sym}?range=6mo&interval=1d`;
+ const j=await getJSON(u);
+ const res=j.chart.result[0];
+ const closes=res.indicators.quote[0].close.filter(x=>x!=null);
+ const vols=res.indicators.quote[0].volume.filter(x=>x!=null);
+ return {closes,vols};
+}
+async function getNews(sym){
+ const u=`https://query1.finance.yahoo.com/v1/finance/search?q=${sym}&newsCount=8&quotesCount=0`;
+ const j=await getJSON(u);
+ return (j.news||[]).map(n=>n.title);
+}
+
+// ---------- scoring ----------
+function trendScore(closes,vols){
+ let s=0,why=[];
+ const last=closes[closes.length-1];
+ const m20=sma(closes,20), m50=sma(closes,50);
+ if(last>m20){s+=1;why.push('above 20-day average')} else {s-=1;why.push('below 20-day average')}
+ if(m20>m50){s+=1;why.push('20-day above 50-day (uptrend)')} else {s-=1;why.push('20-day below 50-day (downtrend)')}
+ const r=rsi(closes);
+ if(r>70){s-=1;why.push('RSI '+r.toFixed(0)+' overbought')}
+ else if(r<30){s+=1;why.push('RSI '+r.toFixed(0)+' oversold')}
+ else why.push('RSI '+r.toFixed(0)+' neutral');
+ const vAvg=sma(vols,20), vLast=vols[vols.length-1];
+ if(vLast>vAvg*1.5)why.push('volume spike');
+ return {s,why,last,r};
+}
+function newsScore(titles){
+ let s=0;
+ titles.forEach(t=>{
+  const x=t.toLowerCase();
+  POS.forEach(w=>{if(x.includes(w))s+=1});
+  NEG.forEach(w=>{if(x.includes(w))s-=1});
+ });
+ return Math.max(-3,Math.min(3,s));
+}
+function macroScore(allTitles){
+ let total=0,hits=[];
+ const text=allTitles.join(' ').toLowerCase();
+ MACRO.forEach(m=>{
+  if(m.k.some(w=>text.includes(w))){total+=m.w;hits.push((m.w>0?'+ ':'- ')+m.name)}
+ });
+ return {total:Math.max(-3,Math.min(3,total)),hits};
+}
+function verdict(score){
+ if(score>=3)return ['Bullish','bull'];
+ if(score<=-3)return ['Bearish','bear'];
+ return ['Neutral','neut'];
+}
+
+// one full scan, returns scored list + macro (used by Scanner and Demo)
+async function runScan(){
+ const out=[];
+ let allTitles=[];
+ for(const t of tickers){
+  try{
+   const [p,n]=await Promise.all([getPrices(t),getNews(t)]);
+   allTitles=allTitles.concat(n);
+   out.push({t,p,n});
+  }catch(e){out.push({t,err:true})}
+ }
+ const mac=macroScore(allTitles);
+ const cards=out.map(o=>{
+  if(o.err)return {t:o.t,err:true};
+  const tr=trendScore(o.p.closes,o.p.vols);
+  const ns=newsScore(o.n);
+  const total=tr.s+ns+mac.total;
+  return {t:o.t,tr,ns,total,news:o.n.slice(0,3)};
+ });
+ return {cards,mac};
+}
+
+// ---------- Scanner tab ----------
+async function scanAll(){
+ document.getElementById('list').innerHTML='<div class="card">Scanning...</div>';
+ const {cards,mac}=await runScan();
+ document.getElementById('macro').innerHTML='<b>World/political factor: '+(mac.total>0?'+':'')+mac.total+'</b><br>'+(mac.hits.length?mac.hits.join('<br>'):'No major world events detected in headlines.');
+ render(cards,mac.total);
+}
+function render(cards,mac){
+ const el=document.getElementById('list');
+ if(!cards.length){
+  el.innerHTML=tickers.map(t=>`<div class="card"><div class="row"><span class="sym">${t}</span><span class="small">Tap Scan</span></div></div>`).join('');
+  return;
+ }
+ el.innerHTML=cards.map(c=>{
+  if(c.err)return `<div class="card"><div class="row"><span class="sym">${c.t}</span><span class="small">No data</span></div></div>`;
+  const [v,cls]=verdict(c.total);
+  return `<div class="card">
+   <div class="row"><span class="sym">${c.t} <span class="small">$${c.tr.last.toFixed(2)}</span></span><span class="badge ${cls}">${v} (${c.total>0?'+':''}${c.total})</span></div>
+   <div class="small">Trend ${c.tr.s>0?'+':''}${c.tr.s} | News ${c.ns>0?'+':''}${c.ns} | World ${mac>0?'+':''}${mac}</div>
+   <div class="small">${c.tr.why.join(', ')}</div>
+   <div class="news">${c.news.map(n=>'<div>- '+n+'</div>').join('')}</div>
+   <div class="small"><a style="color:#8b98a8" href="#" onclick="removeTicker('${c.t}');return false">remove</a></div>
+  </div>`;
+ }).join('');
+}
+
+// ================= DEMO MODE =================
+// Virtual portfolio saved on the phone. Each day: re-scan, mark to market, recommend.
+const START_CASH=1000;
+const MAX_PICKS=3;
+let demo=JSON.parse(localStorage.getItem('demo')||'null')||{started:false,cash:START_CASH,hold:{},log:[],day:0};
+function demoSave(){localStorage.setItem('demo',JSON.stringify(demo))}
+function money(x){return '$'+x.toFixed(2)}
+
+function demoValue(prices){
+ let v=demo.cash;
+ for(const t in demo.hold){v+=demo.hold[t].shares*(prices[t]||demo.hold[t].buy)}
+ return v;
+}
+
+// Decide target: top scored bullish stocks, equal split. Everything else sold.
+function demoPlan(cards){
+ const ok=cards.filter(c=>!c.err).sort((a,b)=>b.total-a.total);
+ const picks=ok.filter(c=>c.total>=2).slice(0,MAX_PICKS);
+ return {picks,ok};
+}
+
+async function demoStart(){
+ const adv=document.getElementById('dAdvice');
+ adv.innerHTML='<b>Today\'s recommendation</b><div class="small">Scanning...</div>';
+ const {cards,mac}=await runScan();
+ const {picks,ok}=demoPlan(cards);
+ const prices={};ok.forEach(c=>prices[c.t]=c.tr.last);
+ if(!demo.started){
+  demo.started=true;demo.day=1;demo.cash=START_CASH;demo.hold={};
+ }
+ const actions=demoRebalance(picks,prices);
+ demo.log.push({day:demo.day,value:demoValue(prices),actions,mac:mac.total});
+ demoSave();
+ demoRender(picks,actions,mac);
+}
+
+// Moves holdings to match picks. Returns list of readable actions.
+function demoRebalance(picks,prices){
+ const acts=[];
+ const want=new Set(picks.map(p=>p.t));
+ // sell what is no longer wanted
+ for(const t of Object.keys(demo.hold)){
+  if(!want.has(t)){
+   const h=demo.hold[t],px=prices[t]||h.buy;
+   demo.cash+=h.shares*px;
+   const pl=(px-h.buy)*h.shares;
+   acts.push('SELL '+t+' at '+money(px)+' ('+(pl>=0?'+':'')+money(pl)+')');
+   delete demo.hold[t];
+  }
+ }
+ // buy picks not yet held, splitting free cash equally
+ const toBuy=picks.filter(p=>!demo.hold[p.t]);
+ if(toBuy.length&&demo.cash>1){
+  const each=demo.cash/toBuy.length;
+  toBuy.forEach(p=>{
+   const px=prices[p.t];
+   demo.hold[p.t]={shares:each/px,buy:px};
+   acts.push('BUY '+p.t+' at '+money(px)+' with '+money(each));
+  });
+  demo.cash=0;
+ }
+ picks.forEach(p=>{if(demo.hold[p.t]&&!toBuy.includes(p))acts.push('HOLD '+p.t+' (score '+p.total+')')});
+ if(!picks.length)acts.push('No stock scored high enough. Stay in cash today.');
+ return acts;
+}
+
+async function demoNextDay(){
+ if(!demo.started){alert('Tap Start first.');return}
+ demo.day+=1;
+ await demoStartDay();
+}
+async function demoStartDay(){
+ const adv=document.getElementById('dAdvice');
+ adv.innerHTML='<b>Today\'s recommendation</b><div class="small">Scanning...</div>';
+ const {cards,mac}=await runScan();
+ const {picks,ok}=demoPlan(cards);
+ const prices={};ok.forEach(c=>prices[c.t]=c.tr.last);
+ const actions=demoRebalance(picks,prices);
+ demo.log.push({day:demo.day,value:demoValue(prices),actions,mac:mac.total});
+ demoSave();
+ demoRender(picks,actions,mac,prices);
+}
+function demoReset(){
+ if(!confirm('Reset the demo back to $1,000?'))return;
+ demo={started:false,cash:START_CASH,hold:{},log:[],day:0};
+ demoSave();demoRender();
+}
+
+function demoRender(picks,actions,mac){
+ const last=demo.log[demo.log.length-1];
+ const total=last?last.value:START_CASH;
+ const diff=total-START_CASH,pct=diff/START_CASH*100;
+ const tEl=document.getElementById('dTotal');
+ tEl.innerHTML=money(total)+' <span class="small '+(diff>=0?'up':'down')+'">'+(diff>=0?'+':'')+money(diff)+' ('+pct.toFixed(2)+'%)</span>';
+ document.getElementById('dSub').textContent='Cash '+money(demo.cash)+' | Day '+demo.day;
+ if(actions){
+  document.getElementById('dAdvice').innerHTML='<b>Today\'s recommendation (day '+demo.day+')</b><div class="small">'+actions.join('<br>')+'</div><div class="small">World factor today: '+(mac.total>0?'+':'')+mac.total+'</div>';
+ }
+ const hKeys=Object.keys(demo.hold);
+ document.getElementById('dHold').innerHTML=hKeys.length?
+  '<table><tr><th>Stock</th><th>Bought at</th><th>Shares</th></tr>'+hKeys.map(t=>'<tr><td>'+t+'</td><td>'+money(demo.hold[t].buy)+'</td><td>'+demo.hold[t].shares.toFixed(3)+'</td></tr>').join('')+'</table>':'None. All in cash.';
+ document.getElementById('dLog').innerHTML=demo.log.length?
+  '<table><tr><th>Day</th><th>Value</th><th>Change</th></tr>'+demo.log.slice().reverse().map((d,i,a)=>{
+   const prev=i<a.length-1?a[i+1].value:START_CASH;
+   const ch=d.value-prev;
+   return '<tr><td>'+d.day+'</td><td>'+money(d.value)+'</td><td class="'+(ch>=0?'up':'down')+'">'+(ch>=0?'+':'')+money(ch)+'</td></tr>';
+  }).join('')+'</table>':'No days yet.';
+}
+
+render([]);
+demoRender();
+</script>
+</body>
+</html>
