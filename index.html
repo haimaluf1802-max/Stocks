@@ -106,8 +106,9 @@ function showTab(t){
  if(t==='demo')demoRender();
 }
 
+async function fetchAny(url){const P=['https://api.allorigins.win/raw?url=','https://corsproxy.io/?','https://api.codetabs.com/v1/proxy?quest='];let last='no relay worked';for(const p of P){try{const r=await fetch(p+encodeURIComponent(url));if(r.ok)return r;last='HTTP '+r.status}catch(e){last=String(e.message||e)}}throw new Error(last)}
 async function getJSON(url){
- const r=await fetch(PROXY+encodeURIComponent(url));
+ const r=await fetchAny(url);
  return r.json();
 }
 
@@ -184,7 +185,7 @@ async function runScan(){
    const [p,n]=await Promise.all([getPrices(t),getNews(t)]);
    allTitles=allTitles.concat(n);
    out.push({t,p,n});
-  }catch(e){out.push({t,err:true})}
+  }catch(e){out.push({t,err:true,msg:String(e.message||e)})}
  }
  const mac=macroScore(allTitles);
  const cards=out.map(o=>{
@@ -211,7 +212,7 @@ function render(cards,mac){
   return;
  }
  el.innerHTML=cards.map(c=>{
-  if(c.err)return `<div class="card"><div class="row"><span class="sym">${c.t}</span><span class="small">No data</span></div></div>`;
+  if(c.err)return `<div class="card"><div class="row"><span class="sym">${c.t}</span><span class="small">No data: ${c.msg||''}</span></div></div>`;
   const [v,cls]=verdict(c.total);
   return `<div class="card">
    <div class="row"><span class="sym">${c.t} <span class="small">$${c.tr.last.toFixed(2)}</span></span><span class="badge ${cls}">${v} (${c.total>0?'+':''}${c.total})</span></div>
