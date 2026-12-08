@@ -189,7 +189,7 @@ async function runScan(){
  }
  const mac=macroScore(allTitles);
  const cards=out.map(o=>{
-  if(o.err)return {t:o.t,err:true};
+  if(o.err)return {t:o.t,err:true,msg:o.msg};
   const tr=trendScore(o.p.closes,o.p.vols);
   const ns=newsScore(o.n);
   const total=tr.s+ns+mac.total;
