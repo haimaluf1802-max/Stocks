@@ -68,7 +68,8 @@
    <button class="red" onclick="demoReset()">Reset</button>
   </div>
  </div>
- <div class="card" id="dAdvice"><b>Today's recommendation</b><div class="small">Tap Start to scan and split the $1,000.</div></div>
+ <div class='card'><b>Buy my own pick</b><div class='small'>Choose any stock and amount. Virtual money only.</div><div style='display:flex;gap:8px;margin-top:8px'><input id='mTick' placeholder='Ticker, e.g. NVDA'><input id='mAmt' type='number' placeholder='$ amount' style='text-transform:none;max-width:110px'></div><button style='margin-top:8px' onclick='manualBuy()'>Buy</button><div class='small' id='mMsg'></div></div>
+<div class="card" id="dAdvice"><b>Today's recommendation</b><div class="small">Tap Start to scan and split the $1,000.</div></div>
  <div class="card"><b>Holdings</b><div id="dHold" class="small">None yet.</div></div>
  <div class="card"><b>Day by day</b><div id="dLog" class="small">No days yet.</div></div>
 </div>
@@ -266,7 +267,7 @@ function demoRebalance(picks,prices){
  const want=new Set(picks.map(p=>p.t));
  // sell what is no longer wanted
  for(const t of Object.keys(demo.hold)){
-  if(!want.has(t)){
+  if(!want.has(t)&&!demo.hold[t].manual){
    const h=demo.hold[t],px=prices[t]||h.buy;
    demo.cash+=h.shares*px;
    const pl=(px-h.buy)*h.shares;
@@ -306,6 +307,44 @@ async function demoStartDay(){
  demoSave();
  demoRender(picks,actions,mac,prices);
 }
+async function manualBuy(){
+ const msg=document.getElementById('mMsg');
+ const t=document.getElementById('mTick').value.trim().toUpperCase();
+ const amt=parseFloat(document.getElementById('mAmt').value);
+ if(!t||!(amt>0)){msg.textContent='Enter a ticker and an amount.';return}
+ if(amt>demo.cash+0.005){msg.textContent='Not enough cash. You have '+money(demo.cash)+'.';return}
+ msg.textContent='Getting price...';
+ try{
+  const p=await getPrices(t);
+  const px=p.closes[p.closes.length-1];
+  if(!(px>0))throw new Error('no price');
+  if(!demo.started){demo.started=true;demo.day=1}
+  const sh=amt/px;
+  const h=demo.hold[t];
+  if(h){const tot=h.shares+sh;h.buy=(h.buy*h.shares+px*sh)/tot;h.shares=tot;h.manual=true}
+  else demo.hold[t]={shares:sh,buy:px,manual:true};
+  demo.cash-=amt;
+  if(!tickers.includes(t)){tickers.push(t);save()}
+  demoSave();
+  msg.textContent='Bought '+sh.toFixed(3)+' '+t+' at '+money(px);
+  demoRender();
+ }catch(e){msg.textContent='Could not get a price for '+t+'. Try again.'}
+}
+async function demoSell(t){
+ const h=demo.hold[t];if(!h)return;
+ const msg=document.getElementById('mMsg');
+ msg.textContent='Getting price...';
+ try{
+  const p=await getPrices(t);
+  const px=p.closes[p.closes.length-1];
+  demo.cash+=h.shares*px;
+  const pl=(px-h.buy)*h.shares;
+  delete demo.hold[t];
+  demoSave();
+  msg.textContent='Sold '+t+' at '+money(px)+' ('+(pl>=0?'+':'')+money(pl)+')';
+  demoRender();
+ }catch(e){msg.textContent='Could not get a price for '+t+'. Try again.'}
+}
 function demoReset(){
  if(!confirm('Reset the demo back to $1,000?'))return;
  demo={started:false,cash:START_CASH,hold:{},log:[],day:0};
@@ -324,7 +363,7 @@ function demoRender(picks,actions,mac){
  }
  const hKeys=Object.keys(demo.hold);
  document.getElementById('dHold').innerHTML=hKeys.length?
-  '<table><tr><th>Stock</th><th>Bought at</th><th>Shares</th></tr>'+hKeys.map(t=>'<tr><td>'+t+'</td><td>'+money(demo.hold[t].buy)+'</td><td>'+demo.hold[t].shares.toFixed(3)+'</td></tr>').join('')+'</table>':'None. All in cash.';
+  '<table><tr><th>Stock</th><th>Bought at</th><th>Shares</th><th></th></tr>'+hKeys.map(t=>'<tr><td>'+t+'</td><td>'+money(demo.hold[t].buy)+'</td><td>'+demo.hold[t].shares.toFixed(3)+'</td><td><a href="#" style="color:#8b98a8" onclick="demoSell(\''+t+'\');return false">sell</a></td></tr>').join('')+'</table>':'None. All in cash.';
  document.getElementById('dLog').innerHTML=demo.log.length?
   '<table><tr><th>Day</th><th>Value</th><th>Change</th></tr>'+demo.log.slice().reverse().map((d,i,a)=>{
    const prev=i<a.length-1?a[i+1].value:START_CASH;
