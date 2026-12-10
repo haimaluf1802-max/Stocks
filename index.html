@@ -107,6 +107,7 @@ function showTab(t){
  if(t==='demo')demoRender();
 }
 
+async function withRetry(f,n=3){let e;for(let i=0;i<n;i++){try{return await f()}catch(x){e=x;await new Promise(r=>setTimeout(r,1200*(i+1)))}}throw e}
 async function fetchAny(url){const P=['https://api.allorigins.win/raw?url=','https://corsproxy.io/?','https://api.codetabs.com/v1/proxy?quest='];let last='no relay worked';for(const p of P){try{const r=await fetch(p+encodeURIComponent(url));if(r.ok)return r;last='HTTP '+r.status}catch(e){last=String(e.message||e)}}throw new Error(last)}
 async function getJSON(url){
  const r=await fetchAny(url);
@@ -183,7 +184,7 @@ async function runScan(){
  let allTitles=[];
  for(const t of tickers){
   try{
-   const [p,n]=await Promise.all([getPrices(t),getNews(t)]);
+   const [p,n]=await withRetry(()=>Promise.all([getPrices(t),getNews(t)]));
    allTitles=allTitles.concat(n);
    out.push({t,p,n});
   }catch(e){out.push({t,err:true,msg:String(e.message||e)})}
@@ -203,7 +204,7 @@ async function runScan(){
 async function scanAll(){
  document.getElementById('list').innerHTML='<div class="card">Scanning...</div>';
  const {cards,mac}=await runScan();
- document.getElementById('macro').innerHTML='<b>World/political factor: '+(mac.total>0?'+':'')+mac.total+'</b><br>'+(mac.hits.length?mac.hits.join('<br>'):'No major world events detected in headlines.');
+ document.getElementById('macro').innerHTML='<b>World/political factor: '+(mac.total>0?'+':'')+mac.total+'</b><br>'+(mac.hits.length?mac.hits.join('<br>'):'No major world events detected in headlines.')+'<br><b>Data loaded: '+cards.filter(c=>!c.err).length+' of '+cards.length+' stocks</b>'+(cards.some(c=>c.err)?' - the rest failed and get no recommendation. Tap Scan again.':'');
  render(cards,mac.total);
 }
 function render(cards,mac){
@@ -213,7 +214,7 @@ function render(cards,mac){
   return;
  }
  el.innerHTML=cards.map(c=>{
-  if(c.err)return `<div class="card"><div class="row"><span class="sym">${c.t}</span><span class="small">No data: ${c.msg||''}</span></div></div>`;
+  if(c.err)return `<div class="card"><div class="row"><span class="sym">${c.t}</span><span class="small">No data, so no recommendation. ${c.msg||''}</span></div></div>`;
   const [v,cls]=verdict(c.total);
   return `<div class="card">
    <div class="row"><span class="sym">${c.t} <span class="small">$${c.tr.last.toFixed(2)}</span></span><span class="badge ${cls}">${v} (${c.total>0?'+':''}${c.total})</span></div>
