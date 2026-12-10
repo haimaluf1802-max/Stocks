@@ -40,6 +40,7 @@
  <h1>Stock Scanner</h1>
  <div class="sub">Trend + news + world-events signal score. Research tool, not financial advice.</div>
 </header>
+<div class="macro" id="mkt" onclick="loadMarket()">Market status: loading...</div>
 <div class="tabs">
  <button id="tScan" class="on" onclick="showTab('scan')">Scanner</button>
  <button id="tDemo" onclick="showTab('demo')">Demo $1,000</button>
@@ -107,6 +108,32 @@ function showTab(t){
  if(t==='demo')demoRender();
 }
 
+function marketOpen(){
+ const f=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date());
+ const g=k=>f.find(x=>x.type===k).value;
+ const mins=(parseInt(g('hour'))%24)*60+parseInt(g('minute'));
+ return !['Sat','Sun'].includes(g('weekday'))&&mins>=570&&mins<960;
+}
+const INDEXES=[['^GSPC','S&P 500'],['^IXIC','Nasdaq'],['^DJI','Dow'],['^SOX','Chips (SOX)'],['^VIX','Fear index (VIX)']];
+async function loadMarket(){
+ const el=document.getElementById('mkt');
+ const open=marketOpen();
+ const rows=[];
+ for(const [s,name] of INDEXES){
+  try{
+   const p=await withRetry(()=>getPrices(s),2);
+   const c=p.closes,last=c[c.length-1],prev=c[c.length-2];
+   rows.push({name,last,ch:(last-prev)/prev*100});
+  }catch(e){rows.push({name,err:true})}
+ }
+ const core=rows.filter(r=>(r.name==='S&P 500'||r.name==='Nasdaq')&&!r.err);
+ let mood='Market data unavailable right now. Tap to retry.';
+ if(core.length){const a=core.reduce((x,r)=>x+r.ch,0)/core.length;mood=(a>0.3?'Market is up':a<-0.3?'Market is down':'Market is flat or mixed')+(open?' today':' (last session)')}
+ const lines=rows.map(r=>r.err?`<div class="small">${r.name}: no data</div>`:`<div class="row small"><span>${r.name}</span><span>${r.last.toFixed(2)} <span class="${r.name.startsWith('Fear')?'':(r.ch>=0?'up':'down')}">${r.ch>=0?'+':''}${r.ch.toFixed(2)}%</span></span></div>`).join('');
+ el.innerHTML='<b>'+mood+'</b> <span class="small">'+(open?'US market open':'US market closed')+' (holidays not detected). Tap to refresh.</span>'+lines;
+}
+setTimeout(loadMarket,0);
+setInterval(loadMarket,300000);
 async function withRetry(f,n=3){let e;for(let i=0;i<n;i++){try{return await f()}catch(x){e=x;await new Promise(r=>setTimeout(r,1200*(i+1)))}}throw e}
 async function fetchAny(url){const P=['https://api.allorigins.win/raw?url=','https://corsproxy.io/?','https://api.codetabs.com/v1/proxy?quest='];let last='no relay worked';for(const p of P){try{const r=await fetch(p+encodeURIComponent(url));if(r.ok)return r;last='HTTP '+r.status}catch(e){last=String(e.message||e)}}throw new Error(last)}
 async function getJSON(url){
