@@ -133,7 +133,7 @@ async function loadMarket(){
  let mood='Market data unavailable right now. Tap to retry.';
  if(core.length){const a=core.reduce((x,r)=>x+r.ch,0)/core.length;mood=(a>0.3?'Market is up':a<-0.3?'Market is down':'Market is flat or mixed')+(open?' today':' (last session)')}
  const lines=rows.map(r=>r.err?`<div class="small">${r.name}: no data</div>`:`<div class="row small"><span>${r.name}</span><span>${r.last.toFixed(2)} <span class="${r.name.startsWith('Fear')?'':(r.ch>=0?'up':'down')}">${r.ch>=0?'+':''}${r.ch.toFixed(2)}%</span></span></div>`).join('');
- el.innerHTML='<b>'+mood+'</b> <span class="small">'+(open?'US market open':'US market closed')+' (holidays not detected). Tap to refresh.</span>'+lines;
+ el.innerHTML='<b>'+mood+'</b> <span class="small">'+(open?'US market open':'US market closed')+' (holidays not detected). Tap to refresh.</span><div class="small">'+(server?'Server data, updated '+ago(server.updated):'Live relay data (slower, can fail)')+'</div>'+lines;
 }
 setTimeout(loadMarket,0);
 try{if(localStorage.getItem('scanInProgress')==='1')setTimeout(scanAll,500)}catch(e){}
@@ -168,6 +168,15 @@ document.addEventListener('visibilitychange',()=>{
  if(document.visibilityState==='hidden'&&scanning)hiddenDuringScan=true;
  if(document.visibilityState==='visible'&&hiddenDuringScan&&!scanning){hiddenDuringScan=false;scanAll()}
 });
+let server=null;
+async function loadServer(){
+ try{
+  const r=await fetch('data.json?'+Date.now());
+  if(r.ok){const d=await r.json();if(d&&d.prices&&Date.now()-new Date(d.updated)<43200000)server=d}
+ }catch(e){}
+}
+const serverReady=loadServer();
+function ago(iso){const m=Math.round((Date.now()-new Date(iso))/60000);return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' h ago'}
 async function withRetry(f,n=3){let e;for(let i=0;i<n;i++){try{return await f()}catch(x){e=x;await new Promise(r=>setTimeout(r,1200*(i+1)))}}throw e}
 async function fetchAny(url){const P=['https://api.allorigins.win/raw?url=','https://corsproxy.io/?','https://api.codetabs.com/v1/proxy?quest='];let last='no relay worked';for(const p of P){try{const r=await fetch(p+encodeURIComponent(url),{signal:AbortSignal.timeout(15000)});if(r.ok)return r;last='HTTP '+r.status}catch(e){last=String(e.message||e)}}throw new Error(last)}
 async function getJSON(url){
@@ -188,6 +197,8 @@ function rsi(c,n=14){
 
 // ---------- data ----------
 async function getPrices(sym){
+ await serverReady;
+ if(server&&server.prices[sym])return server.prices[sym];
  const u=`https://query1.finance.yahoo.com/v8/finance/chart/${sym}?range=6mo&interval=1d`;
  const j=await getJSON(u);
  const res=j.chart.result[0];
@@ -196,6 +207,8 @@ async function getPrices(sym){
  return {closes,vols};
 }
 async function getNews(sym){
+ await serverReady;
+ if(server&&server.news&&server.news[sym])return server.news[sym];
  const u=`https://query1.finance.yahoo.com/v1/finance/search?q=${sym}&newsCount=8&quotesCount=0`;
  const j=await getJSON(u);
  return (j.news||[]).map(n=>n.title);
