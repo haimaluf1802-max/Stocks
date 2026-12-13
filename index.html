@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stock Scanner</title>
+<meta name="theme-color" content="#161d27">
+<meta name="apple-mobile-web-app-title" content="Stocks">
+<meta name="mobile-web-app-capable" content="yes">
 <style>
  body{font-family:system-ui,sans-serif;margin:0;background:#0f1419;color:#e6e9ee}
  header{padding:14px 16px;background:#161d27;position:sticky;top:0;z-index:5}
@@ -133,6 +136,22 @@ async function loadMarket(){
  el.innerHTML='<b>'+mood+'</b> <span class="small">'+(open?'US market open':'US market closed')+' (holidays not detected). Tap to refresh.</span>'+lines;
 }
 setTimeout(loadMarket,0);
+(function(){
+ const svg=`<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512'><defs><linearGradient id='b' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#1d3150'/><stop offset='1' stop-color='#0a0e14'/></linearGradient><linearGradient id='g' x1='0' y1='1' x2='1' y2='0'><stop offset='0' stop-color='#17b862'/><stop offset='1' stop-color='#8dffbd'/></linearGradient></defs><rect width='512' height='512' fill='url(#b)'/><g stroke-linecap='round' opacity='.6'><line x1='130' y1='320' x2='130' y2='410' stroke='#3ddc84' stroke-width='8'/><rect x='108' y='340' width='44' height='50' rx='8' fill='#3ddc84'/><line x1='210' y1='300' x2='210' y2='395' stroke='#ff6b6b' stroke-width='8'/><rect x='188' y='330' width='44' height='40' rx='8' fill='#ff6b6b'/><line x1='290' y1='240' x2='290' y2='365' stroke='#3ddc84' stroke-width='8'/><rect x='268' y='270' width='44' height='70' rx='8' fill='#3ddc84'/><line x1='370' y1='170' x2='370' y2='310' stroke='#3ddc84' stroke-width='8'/><rect x='348' y='200' width='44' height='90' rx='8' fill='#3ddc84'/></g><polyline points='100,370 190,310 270,300 330,230 395,165' fill='none' stroke='url(#g)' stroke-width='24' stroke-linecap='round' stroke-linejoin='round'/><polygon points='428,132 412,187 373,148' fill='#8dffbd' stroke='#8dffbd' stroke-width='10' stroke-linejoin='round'/></svg>`;
+ function addLink(rel,href,sizes){const l=document.createElement('link');l.rel=rel;l.href=href;if(sizes)l.sizes=sizes;document.head.appendChild(l)}
+ const img=new Image();
+ img.onload=function(){
+  try{
+   const png=s=>{const c=document.createElement('canvas');c.width=c.height=s;c.getContext('2d').drawImage(img,0,0,s,s);return c.toDataURL('image/png')};
+   const i192=png(192),i512=png(512);
+   addLink('icon',i192,'192x192');
+   addLink('apple-touch-icon',i192);
+   const man={name:'Stock Scanner',short_name:'Stocks',start_url:location.href.split('#')[0],display:'standalone',background_color:'#0f1419',theme_color:'#161d27',icons:[{src:i192,sizes:'192x192',type:'image/png',purpose:'any maskable'},{src:i512,sizes:'512x512',type:'image/png',purpose:'any maskable'}]};
+   addLink('manifest',URL.createObjectURL(new Blob([JSON.stringify(man)],{type:'application/manifest+json'})));
+  }catch(e){}
+ };
+ img.src='data:image/svg+xml,'+encodeURIComponent(svg);
+})();
 setInterval(loadMarket,300000);
 async function withRetry(f,n=3){let e;for(let i=0;i<n;i++){try{return await f()}catch(x){e=x;await new Promise(r=>setTimeout(r,1200*(i+1)))}}throw e}
 async function fetchAny(url){const P=['https://api.allorigins.win/raw?url=','https://corsproxy.io/?','https://api.codetabs.com/v1/proxy?quest='];let last='no relay worked';for(const p of P){try{const r=await fetch(p+encodeURIComponent(url));if(r.ok)return r;last='HTTP '+r.status}catch(e){last=String(e.message||e)}}throw new Error(last)}
