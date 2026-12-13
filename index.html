@@ -136,6 +136,7 @@ async function loadMarket(){
  el.innerHTML='<b>'+mood+'</b> <span class="small">'+(open?'US market open':'US market closed')+' (holidays not detected). Tap to refresh.</span>'+lines;
 }
 setTimeout(loadMarket,0);
+try{if(localStorage.getItem('scanInProgress')==='1')setTimeout(scanAll,500)}catch(e){}
 (function(){
  const svg=`<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512'><defs><linearGradient id='b' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#1d3150'/><stop offset='1' stop-color='#0a0e14'/></linearGradient><linearGradient id='g' x1='0' y1='1' x2='1' y2='0'><stop offset='0' stop-color='#17b862'/><stop offset='1' stop-color='#8dffbd'/></linearGradient></defs><rect width='512' height='512' fill='url(#b)'/><g stroke-linecap='round' opacity='.6'><line x1='130' y1='320' x2='130' y2='410' stroke='#3ddc84' stroke-width='8'/><rect x='108' y='340' width='44' height='50' rx='8' fill='#3ddc84'/><line x1='210' y1='300' x2='210' y2='395' stroke='#ff6b6b' stroke-width='8'/><rect x='188' y='330' width='44' height='40' rx='8' fill='#ff6b6b'/><line x1='290' y1='240' x2='290' y2='365' stroke='#3ddc84' stroke-width='8'/><rect x='268' y='270' width='44' height='70' rx='8' fill='#3ddc84'/><line x1='370' y1='170' x2='370' y2='310' stroke='#3ddc84' stroke-width='8'/><rect x='348' y='200' width='44' height='90' rx='8' fill='#3ddc84'/></g><polyline points='100,370 190,310 270,300 330,230 395,165' fill='none' stroke='url(#g)' stroke-width='24' stroke-linecap='round' stroke-linejoin='round'/><polygon points='428,132 412,187 373,148' fill='#8dffbd' stroke='#8dffbd' stroke-width='10' stroke-linejoin='round'/></svg>`;
  function addLink(rel,href,sizes){const l=document.createElement('link');l.rel=rel;l.href=href;if(sizes)l.sizes=sizes;document.head.appendChild(l)}
@@ -153,8 +154,22 @@ setTimeout(loadMarket,0);
  img.src='data:image/svg+xml,'+encodeURIComponent(svg);
 })();
 setInterval(loadMarket,300000);
+function cacheGet(t){try{const c=JSON.parse(localStorage.getItem('scanCache')||'{}')[t];if(c&&Date.now()-c.time<600000)return c}catch(e){}return null}
+function cachePut(t,p,n){try{const all=JSON.parse(localStorage.getItem('scanCache')||'{}');all[t]={time:Date.now(),p,n};localStorage.setItem('scanCache',JSON.stringify(all))}catch(e){}}
+async function cachedFetch(t){
+ const c=cacheGet(t);
+ if(c){scanDone++;updateProgress();return [c.p,c.n]}
+ const r=await withRetry(()=>Promise.all([getPrices(t),getNews(t)]));
+ cachePut(t,r[0],r[1]);
+ scanDone++;updateProgress();
+ return r;
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState==='hidden'&&scanning)hiddenDuringScan=true;
+ if(document.visibilityState==='visible'&&hiddenDuringScan&&!scanning){hiddenDuringScan=false;scanAll()}
+});
 async function withRetry(f,n=3){let e;for(let i=0;i<n;i++){try{return await f()}catch(x){e=x;await new Promise(r=>setTimeout(r,1200*(i+1)))}}throw e}
-async function fetchAny(url){const P=['https://api.allorigins.win/raw?url=','https://corsproxy.io/?','https://api.codetabs.com/v1/proxy?quest='];let last='no relay worked';for(const p of P){try{const r=await fetch(p+encodeURIComponent(url));if(r.ok)return r;last='HTTP '+r.status}catch(e){last=String(e.message||e)}}throw new Error(last)}
+async function fetchAny(url){const P=['https://api.allorigins.win/raw?url=','https://corsproxy.io/?','https://api.codetabs.com/v1/proxy?quest='];let last='no relay worked';for(const p of P){try{const r=await fetch(p+encodeURIComponent(url),{signal:AbortSignal.timeout(15000)});if(r.ok)return r;last='HTTP '+r.status}catch(e){last=String(e.message||e)}}throw new Error(last)}
 async function getJSON(url){
  const r=await fetchAny(url);
  return r.json();
@@ -230,7 +245,7 @@ async function runScan(){
  let allTitles=[];
  for(const t of tickers){
   try{
-   const [p,n]=await withRetry(()=>Promise.all([getPrices(t),getNews(t)]));
+   const [p,n]=await cachedFetch(t);
    allTitles=allTitles.concat(n);
    out.push({t,p,n});
   }catch(e){out.push({t,err:true,msg:String(e.message||e)})}
@@ -247,7 +262,24 @@ async function runScan(){
 }
 
 // ---------- Scanner tab ----------
+let scanning=false,scanDone=0,wake=null,hiddenDuringScan=false;
+function updateProgress(){
+ const e=document.getElementById('list');
+ if(scanning&&e)e.innerHTML='<div class="card">Scanning... '+scanDone+' of '+tickers.length+' done. If you switch apps, it picks up where it stopped when you come back.</div>';
+}
 async function scanAll(){
+ if(scanning)return;
+ scanning=true;scanDone=0;hiddenDuringScan=false;
+ try{localStorage.setItem('scanInProgress','1')}catch(e){}
+ try{if(navigator.wakeLock)wake=await navigator.wakeLock.request('screen')}catch(e){}
+ try{await scanCore()}finally{
+  scanning=false;
+  try{localStorage.removeItem('scanInProgress')}catch(e){}
+  try{if(wake)wake.release()}catch(e){}
+  if(hiddenDuringScan&&document.visibilityState==='visible'){hiddenDuringScan=false;scanAll()}
+ }
+}
+async function scanCore(){
  document.getElementById('list').innerHTML='<div class="card">Scanning...</div>';
  const {cards,mac}=await runScan();
  document.getElementById('macro').innerHTML='<b>World/political factor: '+(mac.total>0?'+':'')+mac.total+'</b><br>'+(mac.hits.length?mac.hits.join('<br>'):'No major world events detected in headlines.')+'<br><b>Data loaded: '+cards.filter(c=>!c.err).length+' of '+cards.length+' stocks</b>'+(cards.some(c=>c.err)?' - the rest failed and get no recommendation. Tap Scan again.':'');
