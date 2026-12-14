@@ -82,9 +82,10 @@
 
 <script>
 // ---------- settings ----------
-const DEFAULTS=['NVDA','INTC','AMD','TSM','AAPL','MSFT','GOOGL','META','AVGO','QCOM'];
+const DEFAULTS=['NVDA','INTC','AMD','TSM','AAPL','MSFT','GOOGL','META','AVGO','QCOM','TER','ROK','ADSK','AMAT','LRCX','KLAC','ASML','MU','EMR','HON','CAT','DE','GE','PTC'];
 const PROXY='https://api.allorigins.win/raw?url=';
 let tickers=JSON.parse(localStorage.getItem('tickers')||'null')||DEFAULTS;
+try{if(localStorage.getItem('defV')!=='2'){DEFAULTS.forEach(d=>{if(!tickers.includes(d))tickers.push(d)});localStorage.setItem('tickers',JSON.stringify(tickers));localStorage.setItem('defV','2')}}catch(e){}
 
 const POS=['surge','beat','beats','record','growth','upgrade','soar','strong','profit','wins','approval','partnership','boost','rally','breakthrough','demand'];
 const NEG=['plunge','miss','misses','cut','downgrade','fall','falls','weak','loss','lawsuit','ban','probe','recall','delay','slump','warning','layoff'];
