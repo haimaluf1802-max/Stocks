@@ -47,6 +47,7 @@
 <div class="tabs">
  <button id="tScan" class="on" onclick="showTab('scan')">Scanner</button>
  <button id="tDemo" onclick="showTab('demo')">Demo $1,000</button>
+ <button id="tAuto" onclick="showTab('auto')">Auto test</button>
 </div>
 
 <!-- ============ SCANNER TAB ============ -->
@@ -78,6 +79,20 @@
  <div class="card"><b>Day by day</b><div id="dLog" class="small">No days yet.</div></div>
 </div>
 
+<!-- ============ AUTO TEST TAB ============ -->
+<div id="auto" class="hide">
+ <div class="card"><b>Automatic paper trading</b>
+  <div class="small">GitHub applies this app's rules to a virtual $1,000 every trading day after the close and records each trade. Nothing real is bought or sold.</div>
+  <div id="aSum" class="small">Loading...</div>
+  <div id="aChart"></div>
+ </div>
+ <div class="card"><b>Latest trades</b><div id="aLog" class="small">Loading...</div></div>
+ <div class="card"><b>Backtest on past prices</b>
+  <div id="bSum" class="small">Loading...</div>
+  <div id="bChart"></div>
+  <div class="small">Limits: the stock list was chosen today, so it favors companies that already did well. Compare with the buy-and-hold line for the same stocks. Only the trend rules can be tested on old data, because old headlines are not available. Past results do not predict future results.</div>
+ </div>
+</div>
 <div class="disc">Signals are estimates from public data. No tool can predict markets with high accuracy. Demo uses virtual money only. Not financial advice.</div>
 
 <script>
@@ -109,7 +124,10 @@ function showTab(t){
  document.getElementById('demo').classList.toggle('hide',t!=='demo');
  document.getElementById('tScan').classList.toggle('on',t==='scan');
  document.getElementById('tDemo').classList.toggle('on',t==='demo');
+ document.getElementById('auto').classList.toggle('hide',t!=='auto');
+ document.getElementById('tAuto').classList.toggle('on',t==='auto');
  if(t==='demo')demoRender();
+ if(t==='auto')loadAuto();
 }
 
 function marketOpen(){
@@ -169,6 +187,42 @@ document.addEventListener('visibilitychange',()=>{
  if(document.visibilityState==='hidden'&&scanning)hiddenDuringScan=true;
  if(document.visibilityState==='visible'&&hiddenDuringScan&&!scanning){hiddenDuringScan=false;scanAll()}
 });
+function lineChart(series,h){
+ h=h||150;
+ const W=340,pad=4;
+ const all=series.flatMap(s=>s.values).filter(v=>v!=null);
+ const mn=Math.min(...all),mx=Math.max(...all);
+ const n=Math.max(...series.map(s=>s.values.length));
+ const X=i=>pad+(W-2*pad)*i/Math.max(1,n-1);
+ const Y=v=>h-pad-(h-2*pad)*(v-mn)/Math.max(1e-9,mx-mn);
+ const paths=series.map(s=>'<polyline fill="none" stroke="'+s.color+'" stroke-width="'+(s.w||1.8)+'" stroke-linejoin="round" points="'+s.values.map((v,i)=>v==null?'':X(i).toFixed(1)+','+Y(v).toFixed(1)).filter(Boolean).join(' ')+'"/>').join('');
+ const leg=series.map(s=>'<span style="color:'+s.color+'">&#9632; '+s.name+'</span>').join(' &nbsp; ');
+ return '<svg viewBox="0 0 '+W+' '+h+'" style="width:100%;height:auto;display:block;margin-top:8px">'+paths+'</svg><div class="small">'+leg+'</div>';
+}
+function chartSVG(c){
+ if(!c||c.length<5)return '';
+ const sm=n=>c.map((_,i)=>i>=n-1?c.slice(i-n+1,i+1).reduce((x,y)=>x+y,0)/n:null);
+ return lineChart([{name:'Price',color:'#e6e9ee',values:c},{name:'20-day avg',color:'#2f6feb',values:sm(20),w:1.2},{name:'50-day avg',color:'#f0a030',values:sm(50),w:1.2}],110);
+}
+async function loadAuto(){
+ const j=async f=>{try{const r=await fetch(f+'?'+Date.now());return r.ok?await r.json():null}catch(e){return null}};
+ const [p,b]=await Promise.all([j('paper.json'),j('backtest.json')]);
+ const aSum=document.getElementById('aSum'),aLog=document.getElementById('aLog'),aChart=document.getElementById('aChart');
+ if(!p||!p.equity||!p.equity.length){
+  aSum.textContent='No paper trading data yet. In GitHub, open the Actions tab and run Paper trading once.';aLog.textContent='No trades yet.';aChart.innerHTML='';
+ }else{
+  const e=p.equity[p.equity.length-1];
+  const diff=e.v-p.start,pct=diff/p.start*100,bp=(e.b/p.start-1)*100;
+  aSum.innerHTML='<span class="big">'+money(e.v)+'</span> <span class="'+(diff>=0?'up':'down')+'">'+(diff>=0?'+':'')+pct.toFixed(2)+'%</span><br>S&P 500 since the start: '+(bp>=0?'+':'')+bp.toFixed(2)+'%<br>Started '+p.startDate+' | last trading day '+p.lastDate+'<br>Holding: '+(Object.keys(p.hold).join(', ')||'cash only');
+  aChart.innerHTML=p.equity.length>1?lineChart([{name:'Paper portfolio',color:'#3ddc84',values:p.equity.map(x=>x.v)},{name:'S&P 500',color:'#8b98a8',values:p.equity.map(x=>x.b)}]):'<div class="small">The chart appears after the second trading day.</div>';
+  aLog.innerHTML=p.log.slice().reverse().slice(0,15).map(l=>'<div><b>'+l.date+'</b> | '+money(l.value)+'<br>'+l.actions.join('<br>')+'</div>').join('<hr style="border:0;border-top:1px solid #2a3544">');
+ }
+ const bS=document.getElementById('bSum'),bC=document.getElementById('bChart');
+ if(!b){bS.textContent='No backtest yet. It appears after the first Paper trading run.';bC.innerHTML='';return}
+ const row=(n,x)=>'<tr><td>'+n+'</td><td>'+money(x.final)+'</td><td class="'+(x.ret>=0?'up':'down')+'">'+(x.ret>=0?'+':'')+x.ret.toFixed(1)+'%</td><td>'+x.maxdd.toFixed(1)+'%</td></tr>';
+ bS.innerHTML='$1,000 from '+b.from+' to '+b.to+' (about '+b.years.toFixed(1)+' years), 0.1% cost per trade<table><tr><th></th><th>End value</th><th>Return</th><th>Worst drop</th></tr>'+row('Trend rules',b.strat)+row('S&P 500',b.spx)+row('Same stocks, buy and hold',b.ew)+'</table><div class="small">Trades made by the rules: '+b.strat.trades+'</div>';
+ bC.innerHTML=lineChart([{name:'Trend rules',color:'#3ddc84',values:b.curve.strat},{name:'S&P 500',color:'#8b98a8',values:b.curve.spx},{name:'Same stocks, buy and hold',color:'#f0a030',values:b.curve.ew}],170);
+}
 let server=null;
 async function loadServer(){
  try{
@@ -270,7 +324,7 @@ async function runScan(){
   const tr=trendScore(o.p.closes,o.p.vols);
   const ns=newsScore(o.n);
   const total=tr.s+ns+mac.total;
-  return {t:o.t,tr,ns,total,news:o.n.slice(0,3)};
+  return {t:o.t,tr,ns,total,news:o.n.slice(0,3),closes:o.p.closes};
  });
  return {cards,mac};
 }
@@ -312,6 +366,7 @@ function render(cards,mac){
    <div class="row"><span class="sym">${c.t} <span class="small">$${c.tr.last.toFixed(2)}</span></span><span class="badge ${cls}">${v} (${c.total>0?'+':''}${c.total})</span></div>
    <div class="small">Trend ${c.tr.s>0?'+':''}${c.tr.s} | News ${c.ns>0?'+':''}${c.ns} | World ${mac>0?'+':''}${mac}</div>
    <div class="small">${c.tr.why.join(', ')}</div>
+   <details><summary class="small">Trend chart (6 months)</summary>${chartSVG(c.closes)}</details>
    <div class="news">${c.news.map(n=>'<div>- '+n+'</div>').join('')}</div>
    <div class="small"><a style="color:#8b98a8" href="#" onclick="removeTicker('${c.t}');return false">remove</a></div>
   </div>`;
