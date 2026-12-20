@@ -1,6 +1,6 @@
 import fs from 'fs';
 
-const TICKERS=['NVDA','INTC','AMD','TSM','AAPL','MSFT','GOOGL','META','AVGO','QCOM','TER','ROK','ADSK','AMAT','LRCX','KLAC','ASML','MU','EMR','HON','CAT','DE','GE','PTC','MOG-A','MP'];
+const TICKERS=['NVDA','INTC','AMD','TSM','AAPL','MSFT','GOOGL','META','AVGO','QCOM','TER','ROK','ADSK','AMAT','LRCX','KLAC','ASML','MU','EMR','HON','CAT','DE','GE','PTC','MOG-A','MP','JBL','FLEX','CIEN','ANT'];
 const BENCH='^GSPC';
 const START=1000, MAXPICKS=3, COST=0.001;
 const UA={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'};
